@@ -1,0 +1,137 @@
+# Runs the sample's Detox tests with the TestDino reporter built from a branch of
+# testdino-playwright-cli, on an Android emulator and an iOS simulator. Started by hand or by Rexy.
+#
+# This repository is public and the reporter is not: the reporter is built inside each job and never
+# uploaded, and both secrets live in the "device-test" environment, which only the default branch can
+# use, so a pushed branch with an edited workflow cannot read them.
+name: Device test
+
+on:
+  workflow_dispatch:
+    inputs:
+      reporter_ref:
+        description: Branch of testdino-playwright-cli to build the reporter from
+        required: true
+        default: master
+      platform:
+        description: Where to run
+        type: choice
+        options: [both, android, ios]
+        default: both
+      with_failure:
+        description: Include the test that fails on purpose
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  android:
+    if: inputs.platform != 'ios'
+    runs-on: ubuntu-latest
+    environment: device-test
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: testdino-hq/testdino-playwright-cli
+          ref: ${{ inputs.reporter_ref }}
+          token: ${{ secrets.REPORTER_READ_TOKEN }}
+          path: .reporter
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Build the reporter
+        run: .github/build-reporter.sh
+      - name: Install
+        run: |
+          npm ci
+          npx expo prebuild --platform android --clean
+          npm install --no-save ./testdino-detox.tgz
+      - name: Build
+        run: npx detox build -c android.emu.release
+      - name: Let the emulator use the machine's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          TESTDINO_TOKEN: ${{ secrets.TESTDINO_TOKEN }}
+          TESTDINO_SERVER_URL: ${{ vars.TESTDINO_SERVER_URL }}
+          TESTDINO_TAGS: android,${{ inputs.reporter_ref }}
+          SAMPLE_FAILURE: ${{ inputs.with_failure && '1' || '' }}
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          avd-name: detox
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: npx detox test -c android.emu.release --headless --retries 1 --record-videos all --record-logs all
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-results
+          path: artifacts/
+          retention-days: 7
+
+  ios:
+    if: inputs.platform != 'android'
+    runs-on: macos-15
+    environment: device-test
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: testdino-hq/testdino-playwright-cli
+          ref: ${{ inputs.reporter_ref }}
+          token: ${{ secrets.REPORTER_READ_TOKEN }}
+          path: .reporter
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Use a fixed Xcode, and check the simulator exists
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app
+          xcodebuild -version
+          xcrun simctl list devicetypes | grep -q "iPhone 16 " || { echo "No iPhone 16 simulator in this Xcode"; exit 1; }
+      - name: Build the reporter
+        run: .github/build-reporter.sh
+      - name: Install
+        run: |
+          brew tap wix/brew
+          brew install applesimutils
+          npm ci
+          npx expo prebuild --platform ios --clean
+          npm install --no-save ./testdino-detox.tgz
+      - name: Build
+        run: npx detox build -c ios.sim.release
+      - name: Test
+        env:
+          TESTDINO_TOKEN: ${{ secrets.TESTDINO_TOKEN }}
+          TESTDINO_SERVER_URL: ${{ vars.TESTDINO_SERVER_URL }}
+          TESTDINO_TAGS: ios,${{ inputs.reporter_ref }}
+          SAMPLE_FAILURE: ${{ inputs.with_failure && '1' || '' }}
+        run: npx detox test -c ios.sim.release --retries 1 --record-videos all --record-logs all
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-results
+          path: artifacts/
+          retention-days: 7

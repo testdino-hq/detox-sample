@@ -1,0 +1,21 @@
+{
+  "name": "detox-sample",
+  "private": true,
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "prebuild": "expo prebuild --clean",
+    "e2e:android": "detox build -c android.emu.release && detox test -c android.emu.release --headless",
+    "e2e:ios": "detox build -c ios.sim.release && detox test -c ios.sim.release"
+  },
+  "dependencies": {
+    "expo": "53.0.27",
+    "react": "19.0.0",
+    "react-native": "0.79.6"
+  },
+  "devDependencies": {
+    "@config-plugins/detox": "11.0.0",
+    "detox": "20.51.4",
+    "jest": "30.5.2"
+  }
+}

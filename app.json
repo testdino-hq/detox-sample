@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "Detox Sample",
+    "slug": "detox-sample",
+    "version": "1.0.0",
+    "ios": { "bundleIdentifier": "com.testdino.detoxsample" },
+    "android": { "package": "com.testdino.detoxsample" },
+    "plugins": ["@config-plugins/detox"]
+  }
+}
