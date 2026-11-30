@@ -116,6 +116,8 @@ jobs:
       - name: Install
         run: |
           brew tap wix/brew
+          # Homebrew loads a formula from a third-party tap only once that formula is trusted by name.
+          brew trust --formula wix/brew/applesimutils
           brew install applesimutils
           npm ci
           npx expo prebuild --platform ios --clean
